@@ -253,3 +253,46 @@ button.org-person:hover { background: var(--red-tint); }
 .eq-note { font-size: 11.5px; color: var(--grey); }
 .eq-op { align-self: center; font-size: 26px; font-weight: 700; color: var(--grey); padding: 0 2px; }
 @media (max-width: 760px) { .cost-eq { grid-template-columns: 1fr; } .eq-op { justify-self: center; padding: 0; line-height: 1; } }
+
+/* --- Edit mode (Claude-hosted preview only: add/edit/delete records, shared & persisted) --- */
+.edit-switch.on .knob { background: #2F5D8A; }
+.drawer-head-actions { display: flex; align-items: center; gap: 10px; }
+.edit-row-btn { font: inherit; font-size: 12px; font-weight: 600; padding: 4px 10px; border: 1px solid var(--outline); border-radius: 4px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.edit-row-btn:hover { border-color: #2F5D8A; color: #2F5D8A; }
+.edit-btn { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; border: 1px solid var(--outline); border-radius: 4px; background: var(--surface); color: var(--ink); cursor: pointer; }
+.edit-btn:hover { background: var(--panel); }
+.edit-btn.primary { background: #2F5D8A; border-color: #2F5D8A; color: #fff; }
+.edit-btn.primary:hover { background: #244a70; }
+.edit-btn.danger { background: var(--red-tint); border-color: var(--red); color: var(--red-deep); }
+.edit-btn.danger:hover { background: var(--red); color: #fff; }
+.edit-modal-back { position: fixed; inset: 0; background: rgba(17,17,17,.45); z-index: 60; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.edit-modal { background: var(--surface); border-radius: 10px; width: 100%; max-width: 520px; max-height: 88vh; overflow: auto; padding: 20px 22px; display: flex; flex-direction: column; gap: 14px; }
+.edit-modal header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.edit-modal header h3 { margin: 0; font-size: 17px; }
+.edit-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; }
+.edit-fields .field, .edit-modal > .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+.edit-fields .field input, .edit-fields .field select, .edit-modal > .field select { font: inherit; font-size: 14px; font-weight: 400; text-transform: none; letter-spacing: 0; padding: 7px 9px; border: 1px solid var(--outline); border-radius: 4px; background: var(--surface); color: var(--ink); }
+.edit-error { color: var(--red-deep); font-size: 13px; margin: 0; }
+.edit-modal footer { display: flex; align-items: center; gap: 8px; }
+
+/* ---- Polish pass (additive only -- no selector above was changed, nothing removed) ---- */
+.card, .kpi { transition: box-shadow .18s ease, transform .18s ease, border-color .18s ease; }
+.card:hover, .kpi:hover { box-shadow: 0 6px 20px rgba(17,17,17,.07); border-color: var(--grey-4); }
+.kpi-click:hover { box-shadow: 0 4px 14px rgba(17,17,17,.08); }
+.eq-box { transition: box-shadow .18s ease, transform .18s ease; }
+.eq-box:hover { box-shadow: 0 6px 18px rgba(17,17,17,.1); transform: translateY(-1px); }
+.recharts-bar-rectangle { transition: opacity .12s ease; }
+.recharts-bar-rectangle:hover { opacity: .85; cursor: pointer; }
+.edit-switch.on { box-shadow: 0 0 0 3px rgba(47,93,138,.15); border-radius: 20px; }
+.edit-row-btn, .edit-btn { transition: background .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease; }
+.edit-btn.primary:hover { box-shadow: 0 4px 12px rgba(47,93,138,.3); }
+.edit-modal-back { animation: fade-in .14s ease; }
+.edit-modal { animation: modal-in .18s ease; }
+.drawer-back { animation: fade-in .14s ease; }
+.drawer { animation: drawer-in .2s ease; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes modal-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes drawer-in { from { transform: translateX(24px); opacity: .4; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .card, .kpi, .eq-box, svg rect, .edit-row-btn, .edit-btn, .edit-modal-back, .edit-modal, .drawer-back, .drawer { animation: none !important; transition: none !important; }
+}

@@ -25,7 +25,7 @@ export default function Overview({ m }) {
   const act = s.dubai + s.india;
   return (
     <Section eyebrow={`As of ${fmtDate(m.asOf)}`} title="Workforce Overview"
-      subtitle={`Dubai (UAE), India and temporary staff · Dubai salaries reflect the ${fmtDate(REDUCTION_DATE)} reduction · India in AED equivalent`}>
+      subtitle={`Dubai (UAE), India and temporary staff · Dubai salaries are current pay (the ${fmtDate(REDUCTION_DATE)} cut was reversed company-wide from Sep-2026) · India in AED equivalent`}>
       <div className="kpis six">
         <Kpi accent label="Total active" value={fmtInt(s.total + s.temp)} sub={`${s.total} permanent + ${s.temp} temp staff`} onClick={() => open('All active staff (permanent + temp)', asMixed(m.active, m.activeTemps), 'mixed', { eyebrow: at })} />
         <Kpi label="Dubai (UAE)" value={fmtInt(s.dubai)} sub={`Permanent · +${s.joiningLaterDubai} future joiners`} onClick={() => open('Dubai (UAE) – permanent staff', dub, 'people', { eyebrow: at })} />

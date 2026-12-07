@@ -55,7 +55,7 @@ export function todayDate() {
 function impliedInrRate() {
   if (!hasSheet('India Details')) return null;
   const I = table('India Details');
-  const r = I.rows.map((row) => toNum(I.get(row, 'salary in offer letter (INR)')) / 12 / toNum(I.get(row, 'Monthly Salary in AED')))
+  const r = I.rows.map((row) => toNum(I.get(row, 'salary in offer letter (INR)')) / 12 / toNum(I.get(row, "Monthly Salary in AED — EMPLOYEE'S ACTUAL PAY (use this for salary)")))
     .filter((v) => Number.isFinite(v) && v > 5 && v < 60).sort((a, b) => a - b);
   return r.length ? Math.round(r[Math.floor(r.length / 2)] * 100) / 100 : null;
 }
@@ -108,8 +108,12 @@ export function rebuild() {
       grading: toNum(D.get(r, 'Grading')), startRaw: D.get(r, 'Start Date'), start: toDate(D.get(r, 'Start Date')),
       age: toNum(D.get(r, 'Age')), gender: gender(D.get(r, 'Gender')), nationality: text(D.get(r, 'Nationality')),
       exp: toNum(D.get(r, 'Total Years of Experience')), manager: text(D.get(r, 'L1')),
-      salaryPre: toNum(D.get(r, 'Total Current Salary')),
-      salaryPost: toNum(D.get(r, 'Effective Salary Jun-26 (AED)')),
+      // 2026-12: confirmed with HR — column AM, "Total Current Salary — Pre-Reduction", is the
+      // figure to use for Dubai's current salary (it's been numerically identical to the old
+      // "USE THIS AS CURRENT SALARY" column in every row since the Jun-26 cut was reversed
+      // company-wide from Sep-2026, so both salaryPre and salaryPost now read straight from AM).
+      salaryPre: toNum(D.get(r, 'Total Current Salary — Pre-Reduction')),
+      salaryPost: toNum(D.get(r, 'Total Current Salary — Pre-Reduction')),
       bim: isBimRole(deptRole) || (!deptRole && isBimRole(`${role} ${title}`)),
     };
   });
@@ -117,7 +121,7 @@ export function rebuild() {
   const I = table('India Details');
   const india = I.rows.filter((r) => !isBlank(I.get(r, 'Employee Name'))).map((r) => {
     const role2 = text(I.get(r, 'Role', 1));
-    const sal = toNum(I.get(r, 'Monthly Salary in AED'));
+    const sal = toNum(I.get(r, "Monthly Salary in AED — EMPLOYEE'S ACTUAL PAY (use this for salary)"));
     return {
       entity: 'India', country: 'India', location: fixLocation(I.get(r, 'Location')),
       dept: text(I.get(r, 'Dept.')), group: groupOf(I.get(r, 'Dept.')),
@@ -127,8 +131,15 @@ export function rebuild() {
       age: toNum(I.get(r, 'Age')), gender: gender(I.get(r, 'Gender')), nationality: 'Indian (India entity)',
       exp: toNum(I.get(r, 'Total Years of Experience')), expGrad: toNum(I.get(r, 'Years of Experience from graduation')),
       manager: text(I.get(r, 'Line Manager')),
-      salaryAed: sal, salaryAccess: toNum(I.get(r, 'Total Monthly Salary in AED')),
-      accessMargin: toNum(I.get(r, 'Access - Margin Cost')),
+      // 2026-12: confirmed with HR — the "total incl. Access" figure used everywhere (Salaries
+      // chart, Cost Projection, KPIs) is column AB, "Total Current Salary - to Access (AED) —
+      // BILLING COST, NOT SALARY" (its own header disclaimer notwithstanding; HR says this is
+      // the real cost to use for India). It bundles base salary + the Access margin + an
+      // amortised-software cost, so it's larger than salary+margin alone (column Z) and isn't a
+      // clean 35% on top of salary — that's why the "Access" column in the drill-down list is
+      // (this total − base salary) rather than a flat 35%.
+      salaryAed: sal, salaryAccess: toNum(I.get(r, 'Total Current Salary - to Access (AED) — BILLING COST, NOT SALARY')),
+      accessMargin: toNum(I.get(r, 'Access - Margin Cost (AED, India-only — not applicable to Dubai)')),
       bim: isBimRole(role2),
     };
   });
@@ -273,11 +284,20 @@ export const sameDeptCost = (a, b) => deptKey(a) === deptKey(b);
 // simply as "Site" (rather than Structures-Site / MEP-Site), one "Site" row is shown instead.
 let deptRows = EXCEL_DEPTS;
 
-// ---------- "Cost projection" sheet (read exactly as in the Excel) ----------
-// The sheet has three blocks (DUBAI (UAE), INDIA, COMBINED), each with a "Department" header row:
-// Department | Permanent (AED) | Jan .. Dec (dates) | Total. Every figure is taken as saved in
-// the Excel (formulas as their last calculated value); nothing is recalculated here.
 const COST_SHEET_NAMES = ['Cost projection', 'Cost Projection', 'Cost projections', 'Cost Projections'];
+// ---------- "Cost projection" sheet ----------
+// The sheet has three blocks (DUBAI (UAE), INDIA, COMBINED), each with a "Department" header row:
+// Department | Permanent (AED) | Jan .. Dec (dates) | Total. These are Finance's own typed-in
+// numbers (the sheet's own footnote: "Each month defaults to the base run-rate -- overwrite a
+// month cell to model planned joiners, leavers or salary changes") -- a hand-maintained BUDGET,
+// not a live recalculation, so it only moves when someone in Finance edits it.
+// 2026-12: by design, confirmed with the person maintaining this dashboard, BOTH salaryRows()
+// (the Salaries tab's own monthly chart) and costProjection() (the Cost Projection section
+// further down) read these same typed-in figures, so the two sections always agree with each
+// other and with this sheet. That also means neither one moves on its own when someone joins,
+// leaves, or is added/edited/deleted in Edit mode -- updating this Excel sheet's month cells is
+// what updates both. monthlySalaries() is kept as the fallback calculation for an Excel that has
+// no "Cost projection" sheet at all.
 function excelCostProjection(yearMonths) {
   const sheet = COST_SHEET_NAMES.find((n) => hasSheet(n));
   if (!sheet) return null;
@@ -374,29 +394,41 @@ export function makeModel(asOf = AS_OF) {
   const active = permanentAt(asOf);
   const activeTemps = TEMPS.filter((t) => tempOnBoard(t, asOf));
 
-  // The whole calendar year, Jan .. Dec. Months up to the as-of date use the data as it stood
-  // (the as-of month is shown "to date"); later months are PROJECTED: today's staff, plus
-  // future joiners from their start date, with today's temp staff held flat.
+  // The whole calendar year, Jan .. Dec. Months before the as-of month use the data as it stood
+  // at that month's end; the as-of month and every later month are PROJECTED: today's staff, plus
+  // any joiner already on record with a start date anywhere in that month (even later this month,
+  // past today), with today's temp staff held flat.
+  // 2026-12: the as-of month used to stop at "today" (permanentAt(asOf)) like a past month, so a
+  // December joiner whose start date hadn't arrived yet -- someone already recorded as "joining
+  // us in Dec" -- was invisible on this chart until that exact day came around, and a Dec leaver
+  // whose last working day hadn't arrived yet was still counted (correctly). Treating the as-of
+  // month the same way as the months after it means every joiner already on record for this
+  // month shows up straight away, which is what "the amounts will change accordingly" needs.
   const yearMonths = Array.from({ length: 12 }, (_, m) => {
     const start = monthStart(year, m);
     const end = m === lastM ? asOf : monthEnd(year, m);
     return { m, start, end, label: monthLabel(start), partial: m === lastM && asOf < monthEnd(year, m), projected: m > lastM };
   });
-  const staffIn = (mo) => (mo.projected
-    ? [...active, ...PERMANENT.filter((p) => p.start && p.start > asOf && p.start <= mo.end)]
+  // The as-of month counts the same way a projected month does (any already-on-record joiner for
+  // this month, not just ones whose start date has arrived) without being LABELLED "projected" --
+  // it's today's actuals plus this month's known-but-not-yet-started joiners, not a forecast.
+  const staffIn = (mo) => (mo.projected || mo.m === lastM
+    ? [...active, ...PERMANENT.filter((p) => p.start && p.start > asOf && p.start <= monthEnd(year, mo.m))]
     : permanentAt(mo.end));
   const tempsIn = (mo) => (mo.projected ? activeTemps : TEMPS.filter((t) => tempOnBoard(t, mo.end)));
   const yearStart = monthStart(year, 0);
 
-  // ---------- Salaries tab: figures aligned to the Excel "Cost projection" sheet ----------
-  // The sheet holds, per entity, department and month, the cost of permanent staff + temp staff
-  // (India INCLUDING the 35% Access). It is split back into the parts the Salaries tab shows:
-  //   temp staff = the dashboard's own temp cost (Temp Staff sheet, unchanged)
-  //   salaries   = the sheet's figure − those temps   (so salaries + temps = the Excel figure)
-  //   India: the sheet's figure − temps is salary + 35% Access; it is divided back into salary and
-  //   Access using the Access share found in India Details. With "India incl. 35% Access" the totals
-  //   equal the sheet; with "India salary only" the Access part is left out.
-  // Nothing outside the Salaries tab uses these. Without the sheet, everything is calculated as before.
+  // ---------- Cost Projection section: figures aligned to the Excel "Cost projection" sheet ----------
+  // 2026-12: confirmed with HR — the sheet's month-by-month figures are PERMANENT STAFF ONLY
+  // (India INCLUDING Access); they do NOT already have temp staff baked in. (An earlier version of
+  // this code wrongly assumed they did, and subtracted a temp estimate back out of every month —
+  // that's why the Salaries-tab chart was coming up short of the sheet's own numbers by exactly
+  // India's temp-staff cost.) Temp staff cost is tracked completely separately, from the live Temp
+  // Staff sheet, and only added where the dashboard explicitly shows a combined figure (e.g. the
+  // "Temp (AED)" / "Monthly Base (AED)" columns in the Cost Projection table, and the "+ Temp
+  // staff" line in the Salaries-tab KPIs) — never mixed into the sheet's own Jan-Dec actuals.
+  // India's permanent figure (which already includes Access) is split back into salary vs. Access
+  // using the Access share found in India Details.
   let excelCp;
   const excelCost = () => (excelCp === undefined ? (excelCp = excelCostProjection(yearMonths)) : excelCp);
   let splitCache;
@@ -415,9 +447,11 @@ export function makeModel(asOf = AS_OF) {
     [['UAE', dubai], ['India', india]].forEach(([country, block]) => {
       block.rows.filter((r) => !r.isTotal).forEach((r) => {
         const group = groupOf(r.dept);
+        // Temp cost for this department/month, tracked alongside the sheet's permanent-only
+        // figure for the "Temp (AED)" / "Monthly Base" columns -- NOT subtracted from it.
         const temp = yearMonths.map((_, i) => temps[i]
           .filter((t) => t.country === country && sameDeptCost(t.dept, r.dept)).reduce((s, t) => s + t.cost, 0));
-        const perm = r.byMonth.map((v, i) => v - temp[i]); // permanent staff (India: incl. Access)
+        const perm = r.byMonth; // the sheet's own figure, permanent staff only (India: incl. Access)
         const ratioAt = (i) => (country !== 'India' ? 1
           : compSal[i][group] ? compAcc[i][group] / compSal[i][group] : 1 + ACCESS_RATIO);
         const salary = perm.map((v, i) => v / ratioAt(i));
@@ -428,13 +462,19 @@ export function makeModel(asOf = AS_OF) {
     splitCache = { cp, lines };
     return splitCache;
   }
+
   // Same shape as monthlySalaries(scope, basis, true): one row per month Jan..Dec, per department group.
+  // By design (confirmed 2026-12), this mirrors the Excel's "Cost Projection" sheet exactly, the
+  // same way costProjection() does just below -- so the Salaries tab's own chart and the Cost
+  // Projection section always agree, since both read the one sheet Finance maintains by hand. A
+  // month here only changes when that sheet's own month cell is edited; monthlySalaries() (the
+  // calculation below) is kept as the fallback for an Excel without that sheet.
   function salaryRows(scope = 'all', indiaBasis = 'salary') {
     const sp = excelSplit();
     if (!sp) return monthlySalaries(scope, indiaBasis, true);
     const use = sp.lines.filter((l) => scope === 'all' || l.country === scope);
     return yearMonths.map((mo, i) => {
-      const row = { label: mo.label, partial: mo.partial, projected: !!mo.projected, missing: 0 };
+      const row = { label: mo.label, partial: mo.partial, projected: !!mo.projected, missing: 0, fromExcel: true };
       GROUPS.forEach((g) => { row[g] = 0; });
       use.forEach((l) => { row[l.group] = (row[l.group] || 0) + l.salary[i] + (indiaBasis === 'access' ? l.access[i] : 0); });
       row.Total = use.reduce((s, l) => s + l.salary[i] + (indiaBasis === 'access' ? l.access[i] : 0), 0);
@@ -561,17 +601,21 @@ export function makeModel(asOf = AS_OF) {
   // Departmental cost, Jan..Dec: permanent salaries + temp staff, by entity and combined.
   // Months up to today are from the data; later months are projected (see yearMonths).
   function costProjection(indiaBasis = 'salary') {
-    // If the Excel has a "Cost projection" sheet, its figures are shown exactly as typed there
-    // (Finance's month-by-month numbers). The calculation below is only a fallback for an Excel
-    // without that sheet.
+    // By design (confirmed 2026-12), this section mirrors the Excel's own "Cost projection" sheet
+    // exactly -- Finance's typed-in month-by-month forecast -- rather than computing from the
+    // actual roster. That means it only moves when that sheet is edited, not automatically when
+    // someone joins, leaves, or is added/changed in Edit mode; the calculation below is the
+    // fallback for an Excel without that sheet.
     const sp = excelSplit();
     if (sp) {
-      // Month figures = the Excel sheet (+ India 35% Access when that basis is chosen).
-      // Permanent / Temp columns = this month's salaries and temp staff, as the dashboard showed them.
+      // Month figures = the Excel sheet's own permanent-staff figures, exactly (+ India Access
+      // when that basis is chosen) -- NOT combined with temp staff; see the note on excelSplit()
+      // above. Permanent (AED) / Temp (AED) / Monthly Base (AED) are a separate, current-month-only
+      // summary: this month's permanent run-rate, this month's live temp cost, and the two combined.
       const now = lastM;
       const acc = (l, i) => (indiaBasis === 'access' ? l.access[i] : 0);
       const rowOf = (dept, ls) => {
-        const byMonth = yearMonths.map((_, i) => ls.reduce((t, l) => t + l.salary[i] + l.temp[i] + acc(l, i), 0));
+        const byMonth = yearMonths.map((_, i) => ls.reduce((t, l) => t + l.salary[i] + acc(l, i), 0));
         const perm = ls.reduce((t, l) => t + l.salary[now] + acc(l, now), 0);
         const temp = ls.reduce((t, l) => t + l.temp[now], 0);
         return { dept, perm, temp, base: perm + temp, byMonth, total: byMonth.reduce((a, b) => a + b, 0) };
@@ -590,7 +634,7 @@ export function makeModel(asOf = AS_OF) {
         const label = sec.rows.find((r) => r.isTotal)?.dept ?? `${sec.title} — total`;
         return { title: sec.title, rows: [...body, totalOf(body, label)] };
       });
-      return { months: yearMonths, saving: sp.cp.saving, savingMonths: sp.cp.savingMonths, sections };
+      return { months: yearMonths, saving: sp.cp.saving, savingMonths: sp.cp.savingMonths, sections, fromExcel: true };
     }
     const pay = (p, at) => salaryOf(p, at, indiaBasis) ?? 0;
     const tempEnt = (t, entity) => !entity || (entity === 'Dubai' ? t.country === 'UAE' : t.country === 'India');
@@ -611,6 +655,10 @@ export function makeModel(asOf = AS_OF) {
     const d = build('Dubai'); const i = build('India');
     // Combined includes every temp, also those outside Dubai / India (e.g. UK).
     const combined = build(null);
+    // 2026-12: the Jun-26 salary cut was reversed company-wide from Sep-2026 (it was never a
+    // permanent change), so salaryPost (current salary) now equals salaryPre (pre-reduction
+    // total) for every Dubai employee — this correctly reads as AED 0 of ongoing saving from
+    // here on, rather than an indefinite saving that no longer exists.
     const saving = PERMANENT.filter((p) => p.entity === 'Dubai' && p.salaryPost !== null)
       .reduce((s, p) => s + ((p.salaryPre ?? 0) - p.salaryPost), 0);
     return {

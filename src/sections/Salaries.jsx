@@ -45,7 +45,7 @@ function WorkforceCost({ m, basis, monthLabel }) {
   const rows = [
     { seg: 'Dubai permanent', hc: dub.length, cost: dubCost, list: dub, kind: 'salary' },
     { seg: 'India permanent – salary', hc: ind.length, cost: indCost, list: ind, kind: 'salary' },
-    ...(basis === 'access' ? [{ seg: 'India – 35% Access', hc: ind.length, cost: access, list: accessList, kind: 'salary' }] : []),
+    ...(basis === 'access' ? [{ seg: 'India – Access', hc: ind.length, cost: access, list: accessList, kind: 'salary' }] : []),
     { seg: `Salaries – ${monthLabel}  (= ${monthLabel} bar on the salary chart)`, hc: dub.length + ind.length, cost: perm, list: basis === 'access' ? [...dub, ...indAcc] : [...dub, ...ind], kind: 'salary', _sub: true },
     { seg: '+ Temp staff (active)', hc: m.activeTemps.length, cost: tempCost, list: m.activeTemps, kind: 'temps' },
     { seg: `= Total workforce cost – ${monthLabel}`, hc: dub.length + ind.length + m.activeTemps.length, cost: perm + tempCost, _total: true, list: asMixed(m.active, m.activeTemps), kind: 'mixed' },
@@ -90,7 +90,7 @@ export default function Salaries({ m }) {
   const series = [
     ...(showUae ? [{ key: 'UAE', label: 'UAE salaries', color: SAL.uae }] : []),
     ...(showInd ? [{ key: 'India', label: 'India salaries', color: SAL.india }] : []),
-    ...(showAcc ? [{ key: 'Access', label: 'India 35% Access', color: SAL.access, inside: true, insideColor: '#1F4F4C' }] : []),
+    ...(showAcc ? [{ key: 'Access', label: 'India Access cost', color: SAL.access, inside: true, insideColor: '#1F4F4C' }] : []),
   ];
   const cur = chart[last];
   const pctChange = (a, b) => (!visible ? MASK : a ? `${b >= a ? '+' : '−'}${Math.abs(((b - a) / a) * 100).toFixed(1)}% vs ${chart[0].name}` : '');
@@ -100,8 +100,15 @@ export default function Salaries({ m }) {
     : m.peopleAt(mo.end));
   const payList = (mo, filter = () => true, b = basis) => staffOf(mo).filter((p) => inScope(p.country) && filter(p))
     .map((p) => ({ ...p, amount: m.salary(p, mo.start, b) })).sort((a, z) => (z.amount ?? 0) - (a.amount ?? 0));
-  const accessList = (mo) => staffOf(mo).filter((p) => p.country === 'India')
-    .map((p) => ({ ...p, amount: (m.salary(p, mo.start, 'access') ?? 0) - (m.salary(p, mo.start, 'salary') ?? 0) })).sort((a, z) => z.amount - a.amount);
+  // Segregates each India employee's base salary from their Access cost (column AB in the Excel
+  // — the billing figure HR confirmed to use, which bundles the Access margin plus an amortised
+  // software cost, so it isn't a clean 35%), so clicking the Access portion of the chart shows
+  // the split clearly (base / Access / total) instead of a single ambiguous "amount" column.
+  const accessList = (mo) => staffOf(mo).filter((p) => p.country === 'India').map((p) => {
+    const sal = m.salary(p, mo.start, 'salary') ?? 0;
+    const acc = (m.salary(p, mo.start, 'access') ?? 0) - sal;
+    return { ...p, salaryOnly: sal, amount: acc, total: sal + acc };
+  }).sort((a, z) => z.amount - a.amount);
   const lastMo = m.months[last];
   const scopeLabel = SCOPES.find((x) => x.value === scope).label;
   const toDate = rows.slice(0, last + 1);
@@ -111,20 +118,20 @@ export default function Salaries({ m }) {
     if (!mo) return;
     const tag = `${mo.label}${mo.projected ? ' (projected)' : ''}`;
     if (key === 'Temp') open(`Temp staff · ${tag}`, temps[i].list, 'temps');
-    else if (key === 'Access') open(`India 35% Access · ${tag}`, accessList(mo), 'salary');
+    else if (key === 'Access') open(`India Access cost · ${tag}`, accessList(mo), 'salaryAccess');
     else open(`Salaries – ${key} · ${tag}`, payList(mo, (p) => p.country === key, 'salary'), 'salary');
   };
   const kpiPeople = (f) => payList(lastMo, f);
 
   return (
     <Section eyebrow={`As of ${fmtDate(m.asOf)}`} title="Salaries – UAE & India"
-      subtitle={`Monthly payroll of permanent staff, in AED · Dubai reflects the ${fmtDate(REDUCTION_DATE)} reduction · India in AED equivalent`}>
+      subtitle={`Monthly payroll of permanent staff, in AED · Dubai is current pay (the ${fmtDate(REDUCTION_DATE)} cut was reversed company-wide from Sep-2026) · India in AED equivalent`}>
       <div className="row-between">
         <div className="cost-eq" aria-label="How the workforce cost adds up">
           <button className="eq-box eq-salary" onClick={() => open(`Salaries · ${lastMo.label}`, kpiPeople(() => true), 'salary')}>
             <span className="eq-label">Salaries · {cur.name}</span>
             <span className="eq-value">AED {money(cur.Total, fmtCompact)}</span>
-            <span className="eq-sub">{visible ? `UAE ${fmtCompact(cur.UAE ?? 0)} · India ${fmtCompact((cur.India ?? 0) + (cur.Access ?? 0))}${showAcc ? ' incl. Access' : ''}` : MASK}</span>
+            <span className="eq-sub">{visible ? `UAE ${fmtCompact(cur.UAE ?? 0)} · India ${fmtCompact((cur.India ?? 0) + (cur.Access ?? 0))}${showAcc ? ' incl. Access cost' : ''}` : MASK}</span>
             <span className="eq-note">= the {cur.name} bar on the chart</span>
           </button>
           <span className="eq-op" aria-hidden="true">+</span>
@@ -145,7 +152,7 @@ export default function Salaries({ m }) {
         <div className="controls">
           <Toggle label="Entity" value={scope} onChange={setScope} options={SCOPES} />
           <Toggle label="India salary basis" value={basis} onChange={setBasis} options={[
-            { value: 'access', label: 'India incl. 35% Access' }, { value: 'salary', label: 'India salary only' },
+            { value: 'access', label: 'India incl. Access cost' }, { value: 'salary', label: 'India salary only' },
           ]} />
         </div>
       </div>
@@ -153,6 +160,9 @@ export default function Salaries({ m }) {
       <WorkforceCost m={m} basis={basis} monthLabel={lastMo.label} />
 
       <Card title={`Monthly salaries – ${scopeLabel}`} eyebrow={`Jan–${lastMo.label.slice(0, 3)} ${m.year} (Actuals)${m.yearMonths[last + 1] ? ` | ${m.yearMonths[last + 1].label.slice(0, 3)}–Dec ${m.year} (Projected)` : ''}`}>
+        {uae[0]?.fromExcel && (
+          <p className="hint">Mirrors Finance's own month-by-month figures in the Excel's "Cost Projection" sheet — edit a month's cell there to update it here. Click a bar to see who's behind that month's figure.</p>
+        )}
         {!visible ? <SalaryHidden height={340} /> : <Bars money data={chart} cat="name" stacked series={series} height={340} onBarClick={onBar} highlight={cur.name} />}
         <ShowTable label="Show salaries by department"><MonthlyTable rows={rows} /></ShowTable>
       </Card>

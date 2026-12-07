@@ -5,6 +5,7 @@ import logo from './assets/9e-logo.png';
 import { DrillProvider } from './components/drill.jsx';
 import { lock } from './lib/session.js';
 import { useAuth } from './lib/auth.jsx';
+import { useEdit } from './lib/editCtx.jsx';
 import Overview from './sections/Overview.jsx';
 import Headcount from './sections/Headcount.jsx';
 import Joiners from './sections/Joiners.jsx';
@@ -30,6 +31,7 @@ const time = (d) => (d ? `${fmtDate(d)} ${d.toLocaleTimeString('en-GB', { hour: 
 
 export default function App() {
   const auth = useAuth();
+  const edit = useEdit();
   const tabs = TABS;
   const fromHash = () => {
     const raw = window.location.hash.replace('#', '');
@@ -98,6 +100,13 @@ export default function App() {
               <span className="knob" aria-hidden="true" />
               <span>Show salary</span>
             </label>
+            {edit.ready && (
+              <label className={`salary-switch edit-switch${edit.editMode ? ' on' : ''}`} title="Add, edit and remove records from the lists below. Changes are saved and shown to everyone who opens this link.">
+                <input type="checkbox" checked={edit.editMode} onChange={(e) => edit.setEditMode(e.target.checked)} />
+                <span className="knob" aria-hidden="true" />
+                <span>Edit mode</span>
+              </label>
+            )}
             <div className="asof">
               <label htmlFor="asof">As of date</label>
               <div className="asof-row">
