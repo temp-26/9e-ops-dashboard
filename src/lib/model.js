@@ -708,7 +708,11 @@ export function projectedHires() {
     const items = [];
     for (let rr = r + 1; rr < c.length; rr++) {
       const pos = text(c[rr][ci + 1]);
-      if (!pos) break;
+      if (!pos) {
+  if (items.length === 0) continue;
+  break;
+}
+if (text(c[rr][ci]).toLowerCase() === 'location') break;
       items.push({ location: text(c[rr][ci]), position: pos, openings: toNum(c[rr][ci + 2]) ?? 0 });
     }
     blocks.push({ title, items, total: items.reduce((s, i) => s + i.openings, 0) });
