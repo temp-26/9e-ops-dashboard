@@ -13,8 +13,12 @@ export const GROUP_LONG = {
   'Buss. Support': 'Business Support', Infra: 'Infrastructure', AVIT: 'AVIT', PM: 'Project Management',
   AOR: 'AOR', Geotech: 'Geotech',
 };
+// India lists BIM staff under "BIM - Structures" / "BIM - MEP" (also "BIM Structures", "BIM: MEP"…).
+// For grouping, the "BIM" prefix is dropped so they count in Structures / MEP like everyone else;
+// they're still flagged as BIM through the "bim" field (see India Details below).
+const BIM_PREFIX = /^bim\b\s*[-–—:/]?\s*(?=\S)/i;
 export function groupOf(dept) {
-  const d = text(dept).toLowerCase();
+  const d = text(dept).toLowerCase().replace(BIM_PREFIX, '');
   if (!d) return 'Unassigned';
   if (d.includes('site')) return 'Site Supervision';
   if (d.startsWith('struct')) return 'STR';
@@ -120,13 +124,18 @@ export function rebuild() {
 
   const I = table('India Details');
   const india = I.rows.filter((r) => !isBlank(I.get(r, 'Employee Name'))).map((r) => {
-    const role2 = text(I.get(r, 'Role', 1));
+    // The workbook now has one "Role" column plus a separate "Dept Role" column (like Dubai);
+    // the old second "Role" column no longer exists, so BIM is read from "Dept Role".
+    const role = text(I.get(r, 'Role'));
+    const deptRole = text(I.get(r, 'Dept Role'));
+    const title = text(I.get(r, 'Job Title'));
+    const dept = text(I.get(r, 'Dept.'));
     const sal = toNum(I.get(r, "Monthly Salary in AED — EMPLOYEE'S ACTUAL PAY (use this for salary)"));
     return {
       entity: 'India', country: 'India', location: fixLocation(I.get(r, 'Location')),
-      dept: text(I.get(r, 'Dept.')), group: groupOf(I.get(r, 'Dept.')),
-      payroll: text(I.get(r, 'Payroll No.')), name: text(I.get(r, 'Employee Name')), title: text(I.get(r, 'Job Title')),
-      role: text(I.get(r, 'Role', 0)), deptRole: role2, grading: toNum(I.get(r, 'Grading')),
+      dept, group: groupOf(dept),
+      payroll: text(I.get(r, 'Payroll No.')), name: text(I.get(r, 'Employee Name')), title,
+      role, deptRole, grading: toNum(I.get(r, 'Grading')),
       startRaw: I.get(r, 'Start Date'), start: toDate(I.get(r, 'Start Date')),
       age: toNum(I.get(r, 'Age')), gender: gender(I.get(r, 'Gender')), nationality: 'Indian (India entity)',
       exp: toNum(I.get(r, 'Total Years of Experience')), expGrad: toNum(I.get(r, 'Years of Experience from graduation')),
@@ -140,7 +149,10 @@ export function rebuild() {
       // (this total − base salary) rather than a flat 35%.
       salaryAed: sal, salaryAccess: toNum(I.get(r, 'Total Current Salary - to Access (AED) — BILLING COST, NOT SALARY')),
       accessMargin: toNum(I.get(r, 'Access - Margin Cost (AED, India-only — not applicable to Dubai)')),
-      bim: isBimRole(role2),
+      // BIM: "Dept Role" says BIM, or the department itself is a BIM one ("BIM - Structures" / "BIM - MEP");
+      // with no Dept Role, fall back to Role + Job Title (same rule as Dubai).
+      bim: isBimRole(deptRole) || BIM_PREFIX.test(dept) || /^bim$/i.test(dept)
+        || (!deptRole && isBimRole(`${role} ${title}`)),
     };
   });
   PERMANENT = [...dubai, ...india];
@@ -273,7 +285,7 @@ const salaryOf = (p, at, indiaBasis) => {
 // Department names are written in different ways across sheets ("Infra" / "Infrastructure",
 // "Geotech" / "Geotechnical", "Buss. Support" / "Business Support"); compare them by one key.
 const deptKey = (d) => {
-  const t = text(d).toLowerCase().replace(/\s+/g, ' ');
+  const t = text(d).toLowerCase().replace(/\s+/g, ' ').replace(BIM_PREFIX, '');
   if (t.startsWith('geo')) return 'geotech';
   if (t.startsWith('infra')) return 'infrastructure';
   if (t.startsWith('buss') || t.startsWith('business')) return 'business support';
@@ -708,7 +720,11 @@ export function projectedHires() {
     const items = [];
     for (let rr = r + 1; rr < c.length; rr++) {
       const pos = text(c[rr][ci + 1]);
-      if (!pos) break;
+      if (!pos) {
+  if (items.length === 0) continue;
+  break;
+}
+if (text(c[rr][ci]).toLowerCase() === 'location') break;
       items.push({ location: text(c[rr][ci]), position: pos, openings: toNum(c[rr][ci + 2]) ?? 0 });
     }
     blocks.push({ title, items, total: items.reduce((s, i) => s + i.openings, 0) });
@@ -720,4 +736,4 @@ export function projectedHires() {
 const NAT = { phillipines: 'Philippines', filipino: 'Philippines', uk: 'United Kingdom', british: 'United Kingdom',
   indian: 'India', canadian: 'Canada', 'sri lankan': 'Sri Lanka', 'new zealand': 'New Zealand', sweden: 'Sweden',
   egyptian: 'Egypt', jordanian: 'Jordan', syrian: 'Syria', emirati: 'UAE (Emirati)', 'south african': 'South Africa' };
-export const nationalityLabel = (n) => NAT[text(n).toLowerCase()] ?? (text(n) || 'Not recorded');
+export const nationalityLabel = (n) => NAT[text(n).toLowerCase()] ?? (text(n) || 'Not recorded');
